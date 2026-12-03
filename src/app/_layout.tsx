@@ -2,7 +2,9 @@ import { AuthProvider, useAuth } from "@/lib/auth";
 import { Href, Slot, useRouter, useSegments } from "expo-router";
 import { useEffect } from "react";
 
-// Sends signed-out users to /login, and signed-in users to their own side of the app.
+const PUBLIC = ["welcome", "login", "register"];
+
+// Sends signed-out users to /welcome, and signed-in users to their own side of the app.
 function Gate() {
   const { user, loading } = useAuth();
   const segments = useSegments();
@@ -13,7 +15,7 @@ function Gate() {
     const group = segments[0] as string | undefined;
 
     if (!user) {
-      if (group !== "login" && group !== "register") router.replace("/login" as Href);
+      if (!group || !PUBLIC.includes(group)) router.replace("/welcome" as Href);
       return;
     }
     const mine = user.role === "technician" ? "(technician)" : "(customer)";

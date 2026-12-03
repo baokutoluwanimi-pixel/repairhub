@@ -1,6 +1,6 @@
-import { storage } from "@/lib/storage";
 import { mockQuotes, mockRequest } from "@/mockData";
 import { CategoryId, PartLine, Quote, RepairRequest, Role, ServiceMode, User } from "@/types";
+import * as SecureStore from "expo-secure-store";
 
 // Leave EXPO_PUBLIC_API_URL empty (in .env) to run on mock data.
 // When Backend sends the base URL, put it in .env and restart with: npx expo start -c
@@ -20,7 +20,7 @@ export class ApiError extends Error {
 const wait = (ms = 600) => new Promise((r) => setTimeout(r, ms));
 
 async function http<T>(path: string, init: RequestInit = {}): Promise<T> {
- const token = await storage.get("token");
+  const token = await SecureStore.getItemAsync("token");
   let res: Response;
   try {
     res = await fetch(`${BASE_URL}/api/v1${path}`, {
@@ -45,7 +45,8 @@ export type NewRequestInput = {
   model: string;
   description: string;
   serviceMode: ServiceMode;
-  preferredTime: string;
+  area: string;
+  preferredTime?: string;
   photos: string[]; // local URIs, uploaded one at a time
 };
 

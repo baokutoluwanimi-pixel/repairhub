@@ -26,7 +26,8 @@ export type RepairRequest = {
   description: string;
   photos: string[];
   serviceMode: ServiceMode;
-  preferredTime: string; // ISO
+  area: string;
+  preferredTime?: string; // ISO, optional (the design uses Area instead)
   status: RequestStatus;
   closedReason?: ClosedReason;
   quoteDeadline: string; // ISO, 48h after creation

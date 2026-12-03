@@ -1,44 +1,49 @@
-import { Button, Chip, colors, ErrorText, Field } from "@/components/ui";
+import { Button, Chip, ErrorText, Field, Header, RadioCard, Screen, TAB_SPACE, colors } from "@/components/ui";
 import { CATEGORIES, LIMITS, SERVICE_MODES } from "@/config";
-import { api, ApiError } from "@/lib/api";
 import { CategoryId, ServiceMode } from "@/types";
+import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
 import { Href, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Image, Pressable, ScrollView, Text, View } from "react-native";
 
-const DRAFT_KEY = "draft:new-request";
+export const DRAFT_KEY = "draft:new-request";
+
+export type Draft = {
+  category: CategoryId | null;
+  device: string;
+  description: string;
+  serviceMode: ServiceMode | null;
+  area: string;
+  photos: string[];
+};
 
 export default function NewRequest() {
   const router = useRouter();
   const params = useLocalSearchParams<{ category?: string }>();
 
   const [category, setCategory] = useState<CategoryId | null>((params.category as CategoryId) ?? null);
-  const [brand, setBrand] = useState("");
-  const [model, setModel] = useState("");
+  const [device, setDevice] = useState("");
   const [description, setDescription] = useState("");
   const [serviceMode, setServiceMode] = useState<ServiceMode | null>(null);
-  const [preferredTime, setPreferredTime] = useState("");
+  const [area, setArea] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  // Restore a saved draft, so a failed submit never loses what was typed.
+  // Restore a saved draft, so nothing typed is ever lost.
   useEffect(() => {
     (async () => {
       try {
         const raw = await AsyncStorage.getItem(DRAFT_KEY);
         if (raw) {
-          const d = JSON.parse(raw);
+          const d: Partial<Draft> = JSON.parse(raw);
           if (!params.category && d.category) setCategory(d.category);
-          setBrand(d.brand ?? "");
-          setModel(d.model ?? "");
+          setDevice(d.device ?? "");
           setDescription(d.description ?? "");
           setServiceMode(d.serviceMode ?? null);
-          setPreferredTime(d.preferredTime ?? "");
+          setArea(d.area ?? "");
           setPhotos(d.photos ?? []);
         }
       } catch {}
@@ -48,13 +53,11 @@ export default function NewRequest() {
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(
-      DRAFT_KEY,
-      JSON.stringify({ category, brand, model, description, serviceMode, preferredTime, photos })
-    ).catch(() => {});
-  }, [loaded, category, brand, model, description, serviceMode, preferredTime, photos]);
+    const d: Draft = { category, device, description, serviceMode, area, photos };
+    AsyncStorage.setItem(DRAFT_KEY, JSON.stringify(d)).catch(() => {});
+  }, [loaded, category, device, description, serviceMode, area, photos]);
 
-  async function addPhotos(fromCamera: boolean) {
+  async function pick(fromCamera: boolean) {
     const room = LIMITS.maxPhotos - photos.length;
     if (room <= 0) return Alert.alert("Limit reached", `You can add up to ${LIMITS.maxPhotos} photos.`);
 
@@ -66,115 +69,93 @@ export default function NewRequest() {
     // quality 0.6 compresses the JPEG on the phone before upload.
     const result = fromCamera
       ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.6 })
-      : await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ["images"],
-          allowsMultipleSelection: true,
-          selectionLimit: room,
-          quality: 0.6,
-        });
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: room, quality: 0.6 });
     if (result.canceled) return;
 
     const maxBytes = LIMITS.maxPhotoMB * 1024 * 1024;
     const ok = result.assets.filter((a) => !a.fileSize || a.fileSize <= maxBytes);
-    if (ok.length < result.assets.length) {
-      Alert.alert("Photo too large", `Each photo must be under ${LIMITS.maxPhotoMB}MB.`);
-    }
+    if (ok.length < result.assets.length) Alert.alert("Photo too large", `Each photo must be under ${LIMITS.maxPhotoMB}MB.`);
     setPhotos((p) => [...p, ...ok.map((a) => a.uri)].slice(0, LIMITS.maxPhotos));
   }
 
-  async function submit() {
+  function addPhotos() {
+    Alert.alert("Add photos", undefined, [
+      { text: "Take photo", onPress: () => pick(true) },
+      { text: "Choose from gallery", onPress: () => pick(false) },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }
+
+  function next() {
     const e: Record<string, string> = {};
     if (!category) e.category = "Choose a category";
-    if (!brand.trim()) e.brand = "Enter the brand";
-    if (!model.trim()) e.model = "Enter the model";
+    if (!device.trim()) e.device = "Enter the device, e.g. iPhone 13";
     if (description.trim().length < 10) e.description = "Describe the problem (at least 10 characters)";
     if (!serviceMode) e.serviceMode = "Choose drop-off or home visit";
-    if (!preferredTime.trim()) e.preferredTime = "Tell us when suits you";
+    if (!area.trim()) e.area = "Enter your area";
     setErrors(e);
     if (Object.keys(e).length) return;
-
-    setSubmitError(null);
-    setLoading(true);
-    try {
-      const req = await api.createRequest({
-        category: category!,
-        brand: brand.trim(),
-        model: model.trim(),
-        description: description.trim(),
-        serviceMode: serviceMode!,
-        preferredTime: preferredTime.trim(),
-        photos,
-      });
-      await AsyncStorage.removeItem(DRAFT_KEY); // only cleared after success
-      router.replace(`/quotes/${req.id}` as Href);
-    } catch (err) {
-      // Draft stays saved, so the customer can just tap submit again.
-      setSubmitError(err instanceof ApiError ? err.message : "Something went wrong. Your draft is saved.");
-    } finally {
-      setLoading(false);
-    }
+    router.push("/review-request" as Href);
   }
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 20 }} keyboardShouldPersistTaps="handled">
-      <Text style={{ fontWeight: "600", marginBottom: 8 }}>Category</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        {CATEGORIES.map((c) => (
-          <Chip key={c.id} label={c.label} selected={category === c.id} onPress={() => setCategory(c.id)} />
-        ))}
-      </View>
-      <ErrorText>{errors.category}</ErrorText>
+    <Screen>
+      <Header title="Repair request" />
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: TAB_SPACE }} keyboardShouldPersistTaps="handled">
+        <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 10 }}>What needs repair?</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+          {CATEGORIES.map((c) => (
+            <Chip key={c.id} label={c.label} selected={category === c.id} onPress={() => setCategory(c.id)} />
+          ))}
+        </View>
+        <ErrorText>{errors.category}</ErrorText>
+        <View style={{ height: 8 }} />
+        <Field value={device} onChangeText={setDevice} placeholder="Device, e.g. iPhone 13" error={errors.device} />
 
-      <View style={{ height: 12 }} />
-      <Field label="Brand" value={brand} onChangeText={setBrand} placeholder="e.g. Samsung" error={errors.brand} />
-      <Field label="Model" value={model} onChangeText={setModel} placeholder="e.g. Galaxy A14" error={errors.model} />
-      <Field
-        label="Describe the problem"
-        value={description}
-        onChangeText={setDescription}
-        multiline
-        placeholder="e.g. Screen cracked after a fall, touch still works"
-        error={errors.description}
-      />
+        <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 8 }}>Describe the problem</Text>
+        <Field
+          value={description}
+          onChangeText={setDescription}
+          multiline
+          placeholder="Explain what happened and what is not working..."
+          error={errors.description}
+        />
 
-      <Text style={{ fontWeight: "600", marginBottom: 8 }}>
-        Photos ({photos.length}/{LIMITS.maxPhotos})
-      </Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 8 }}>
-        {photos.map((uri) => (
-          <Pressable key={uri} onPress={() => setPhotos((p) => p.filter((x) => x !== uri))} style={{ marginRight: 8, marginBottom: 8 }}>
-            <Image source={{ uri }} style={{ width: 76, height: 76, borderRadius: 8 }} />
-            <Text style={{ position: "absolute", top: 2, right: 6, color: "#fff", fontWeight: "800" }}>×</Text>
-          </Pressable>
-        ))}
-      </View>
-      <View style={{ flexDirection: "row", gap: 10, marginBottom: 14 }}>
-        <View style={{ flex: 1 }}><Button title="Take photo" variant="outline" onPress={() => addPhotos(true)} /></View>
-        <View style={{ flex: 1 }}><Button title="Gallery" variant="outline" onPress={() => addPhotos(false)} /></View>
-      </View>
+        <Text style={{ fontWeight: "600", color: colors.text }}>Add photos</Text>
+        <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Up to {LIMITS.maxPhotos} photos</Text>
+        <Pressable
+          onPress={addPhotos}
+          style={{ borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.primary, borderRadius: 12, height: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", marginBottom: 10 }}
+        >
+          <Ionicons name="cloud-upload-outline" size={18} color={colors.text} style={{ marginRight: 8 }} />
+          <Text style={{ color: colors.text }}>Upload photos ({photos.length}/{LIMITS.maxPhotos})</Text>
+        </Pressable>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 12 }}>
+          {photos.map((uri) => (
+            <Pressable key={uri} onPress={() => setPhotos((p) => p.filter((x) => x !== uri))} style={{ marginRight: 8, marginBottom: 8 }}>
+              <Image source={{ uri }} style={{ width: 70, height: 70, borderRadius: 10 }} />
+              <Text style={{ position: "absolute", top: 1, right: 6, color: "#fff", fontWeight: "800" }}>×</Text>
+            </Pressable>
+          ))}
+        </View>
 
-      <Text style={{ fontWeight: "600", marginBottom: 8 }}>How should the repair happen?</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+        <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 8 }}>Service Mode</Text>
         {SERVICE_MODES.map((m) => (
-          <Chip key={m.id} label={m.label} selected={serviceMode === m.id} onPress={() => setServiceMode(m.id)} />
+          <RadioCard
+            key={m.id}
+            label={m.id === "drop_off" ? "I will drop it at the workshop" : "Technician visits me"}
+            selected={serviceMode === m.id}
+            onPress={() => setServiceMode(m.id)}
+          />
         ))}
-      </View>
-      <ErrorText>{errors.serviceMode}</ErrorText>
+        <ErrorText>{errors.serviceMode}</ErrorText>
 
-      <View style={{ height: 12 }} />
-      <Field
-        label="Preferred date and time"
-        value={preferredTime}
-        onChangeText={setPreferredTime}
-        placeholder="e.g. Saturday 2pm"
-        error={errors.preferredTime}
-      />
+        <View style={{ height: 14 }} />
+        <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 8 }}>Area</Text>
+        <Field value={area} onChangeText={setArea} placeholder="e.g. Ajah, Lagos" error={errors.area} />
 
-      <ErrorText>{submitError}</ErrorText>
-      <Button title="Submit request" onPress={submit} loading={loading} />
-      <Text style={{ color: colors.muted, fontSize: 12, textAlign: "center", marginTop: 6 }}>
-        Verified technicians in your area will send quotes within 48 hours.
-      </Text>
-    </ScrollView>
+        <Button title="Continue" onPress={next} />
+      </ScrollView>
+    </Screen>
   );
 }

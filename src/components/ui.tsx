@@ -1,63 +1,126 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { ReactNode, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+// Colours sampled from the Figma screens (approximate). Check exact hex values in Figma and edit here only.
 export const colors = {
-  primary: "#FF9E4A",
-  primaryDark: "#B85F10",
-  text: "#1B1B1B",
-  muted: "#6B6B6B",
-  border: "#E5E5E5",
-  bg: "#FFFFFF",
-  soft: "#FFF3E8",
+  primary: "#1444EC",
+  primaryDark: "#0F32B8", // used for accent text and links
+  text: "#0F1530",
+  muted: "#5F6578",
+  border: "#DDE1EE",
+  bg: "#EBEEF7",
+  card: "#FFFFFF",
+  soft: "#DCE3FA", // selected / pale blue
   danger: "#D64545",
+  dangerSoft: "#F8DDE2",
   ok: "#2E9E5B",
+  warn: "#E8A20C",
 };
 
 export const money = (n: number) => `₦${n.toLocaleString("en-NG")}`;
 
+// Bottom space so content is not hidden behind the floating tab bar.
+export const TAB_SPACE = 110;
+
+export function Screen({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  const insets = useSafeAreaInsets();
+  return <View style={[{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }, style]}>{children}</View>;
+}
+
+export function Header({ title, onBack }: { title: string; onBack?: () => void }) {
+  const router = useRouter();
+  return (
+    <View style={s.header}>
+      <Pressable onPress={onBack ?? (() => router.back())} hitSlop={14}>
+        <Ionicons name="arrow-back" size={22} color={colors.text} />
+      </Pressable>
+      <Text style={s.headerTitle}>{title}</Text>
+      <View style={{ width: 22 }} />
+    </View>
+  );
+}
+
+export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  return <View style={[s.card, style]}>{children}</View>;
+}
+
 export function Button({
-  title,
-  onPress,
-  loading,
-  disabled,
-  variant = "primary",
+  title, onPress, loading, disabled, variant = "primary",
 }: {
-  title: string;
-  onPress: () => void;
-  loading?: boolean;
-  disabled?: boolean;
-  variant?: "primary" | "outline";
+  title: string; onPress: () => void; loading?: boolean; disabled?: boolean; variant?: "primary" | "outline";
 }) {
   const outline = variant === "outline";
   const off = disabled || loading;
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={off}
-      style={[s.btn, outline ? s.btnOutline : s.btnPrimary, off && { opacity: 0.6 }]}
-    >
+    <Pressable onPress={onPress} disabled={off} style={[s.btn, outline ? s.btnOutline : s.btnPrimary, off && { opacity: 0.6 }]}>
       {loading ? (
-        <ActivityIndicator color={outline ? colors.text : "#fff"} />
+        <ActivityIndicator color={outline ? colors.primary : "#fff"} />
       ) : (
-        <Text style={[s.btnText, outline && { color: colors.text }]}>{title}</Text>
+        <Text style={[s.btnText, outline && { color: colors.primary }]}>{title}</Text>
       )}
     </Pressable>
   );
 }
 
-export function Field({ label, error, ...props }: TextInputProps & { label: string; error?: string }) {
+export function Field({ label, error, ...props }: TextInputProps & { label?: string; error?: string }) {
   return (
     <View style={{ marginBottom: 14 }}>
-      <Text style={s.label}>{label}</Text>
+      {label ? <Text style={s.label}>{label}</Text> : null}
       <TextInput
-        placeholderTextColor="#A0A0A0"
+        placeholderTextColor="#9AA0B5"
         {...props}
-        style={[s.input, error ? { borderColor: colors.danger } : null, props.multiline && { height: 100, textAlignVertical: "top" }]}
+        style={[s.input, error ? { borderColor: colors.danger } : null, props.multiline && { height: 110, textAlignVertical: "top", paddingTop: 12 }, props.style]}
       />
       {error ? <Text style={s.error}>{error}</Text> : null}
     </View>
   );
 }
 
+export function PasswordField({ label, error, ...props }: TextInputProps & { label?: string; error?: string }) {
+  const [show, setShow] = useState(false);
+  return (
+    <View style={{ marginBottom: 14 }}>
+      {label ? <Text style={s.label}>{label}</Text> : null}
+      <View>
+        <TextInput
+          placeholderTextColor="#9AA0B5"
+          {...props}
+          secureTextEntry={!show}
+          style={[s.input, { paddingRight: 44 }, error ? { borderColor: colors.danger } : null]}
+        />
+        <Pressable onPress={() => setShow((v) => !v)} style={s.eye} hitSlop={10}>
+          <Ionicons name={show ? "eye-off-outline" : "eye-outline"} size={20} color={colors.muted} />
+        </Pressable>
+      </View>
+      {error ? <Text style={s.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+export function RadioCard({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={[s.radio, selected && s.radioOn]}>
+      <View style={[s.dot, selected && s.dotOn]}>{selected ? <View style={s.dotInner} /> : null}</View>
+      <Text style={{ color: colors.text, fontSize: 15 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Checkbox({ checked, onToggle, children }: { checked: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <Pressable onPress={onToggle} style={{ flexDirection: "row", alignItems: "center", marginBottom: 14 }}>
+      <View style={[s.box, checked && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
+        {checked ? <Ionicons name="checkmark" size={14} color="#fff" /> : null}
+      </View>
+      <View style={{ flex: 1 }}>{children}</View>
+    </Pressable>
+  );
+}
+
+// Kept for the technician screens that already use it.
 export function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={[s.chip, selected && s.chipOn]}>
@@ -66,23 +129,29 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
   );
 }
 
-export function Screen({ children }: { children: React.ReactNode }) {
-  return <View style={{ flex: 1, backgroundColor: colors.bg }}>{children}</View>;
-}
-
 export function ErrorText({ children }: { children?: string | null }) {
   return children ? <Text style={s.error}>{children}</Text> : null;
 }
 
 const s = StyleSheet.create({
-  btn: { height: 50, borderRadius: 10, alignItems: "center", justifyContent: "center", marginVertical: 6 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14 },
+  headerTitle: { fontSize: 16, fontWeight: "600", color: colors.text },
+  card: { backgroundColor: colors.card, borderRadius: 14, padding: 16, shadowColor: "#1B2A6B", shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  btn: { height: 50, borderRadius: 12, alignItems: "center", justifyContent: "center", marginVertical: 6 },
   btnPrimary: { backgroundColor: colors.primary },
-  btnOutline: { borderWidth: 1, borderColor: colors.border, backgroundColor: "#fff" },
-  btnText: { color: "#fff", fontWeight: "700", fontSize: 16 },
-  label: { fontSize: 13, fontWeight: "600", color: colors.text, marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, height: 48, fontSize: 15, color: colors.text, backgroundColor: "#FAFAFA" },
+  btnOutline: { borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.card },
+  btnText: { color: "#fff", fontWeight: "600", fontSize: 16 },
+  label: { fontSize: 13, fontWeight: "500", color: colors.text, marginBottom: 6 },
+  input: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 14, height: 52, fontSize: 15, color: colors.text, backgroundColor: colors.card },
+  eye: { position: "absolute", right: 14, top: 16 },
   error: { color: colors.danger, fontSize: 12, marginTop: 4 },
-  chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderWidth: 1, borderColor: colors.border, marginRight: 8, marginBottom: 8 },
+  radio: { flexDirection: "row", alignItems: "center", backgroundColor: colors.card, borderRadius: 12, paddingHorizontal: 14, height: 50, marginBottom: 8, borderWidth: 1, borderColor: "transparent" },
+  radioOn: { backgroundColor: colors.soft, borderColor: colors.primary },
+  dot: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.muted, marginRight: 12, alignItems: "center", justifyContent: "center" },
+  dotOn: { borderColor: colors.primary },
+  dotInner: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
+  box: { width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: colors.muted, marginRight: 10, alignItems: "center", justifyContent: "center", backgroundColor: colors.card },
+  chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderWidth: 1, borderColor: colors.border, marginRight: 8, marginBottom: 8, backgroundColor: colors.card },
   chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { fontSize: 14, color: colors.text },
 });

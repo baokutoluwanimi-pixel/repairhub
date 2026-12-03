@@ -1,6 +1,6 @@
 import { api } from "@/lib/api";
-import { storage } from "@/lib/storage";
 import { Role, User } from "@/types";
+import * as SecureStore from "expo-secure-store";
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
 
 type AuthState = {
@@ -14,8 +14,8 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null);
 
 async function persist(token: string, user: User) {
-  await storage.set("token", token);
-  await storage.set("user", JSON.stringify(user));
+  await SecureStore.setItemAsync("token", token);
+  await SecureStore.setItemAsync("user", JSON.stringify(user));
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -25,7 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const saved = await storage.get("user");
+        const saved = await SecureStore.getItemAsync("user");
         if (saved) setUser(JSON.parse(saved));
       } catch {}
       setLoading(false);
@@ -46,8 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(res.user);
     },
     async signOut() {
-      await storage.remove("token");
-      await storage.remove("user");
+      await SecureStore.deleteItemAsync("token");
+      await SecureStore.deleteItemAsync("user");
       setUser(null);
     },
   };

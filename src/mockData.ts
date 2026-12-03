@@ -10,6 +10,7 @@ export const mockRequest: RepairRequest = {
   description: "Cracked screen, touch still works.",
   photos: [],
   serviceMode: "drop_off",
+  area: "Ajah, Lagos",
   preferredTime: hours(24),
   status: "quoted",
   quoteDeadline: hours(40),
