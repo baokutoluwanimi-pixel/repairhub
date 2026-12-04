@@ -53,13 +53,54 @@ export type Quote = {
   total: number; // computed by the server, never typed
 };
 
+// Raised by the technician mid-repair. The job is frozen until the customer decides.
+export type ChangeRequest = {
+  description: string;
+  extraCost: number;
+  newTotal: number; // computed by the server
+  requestedAt: string;
+};
+
+export type ChangeDecision = "approve" | "original_scope" | "reject";
+
 export type Job = {
   id: string;
   requestId: string;
+  device: string; // e.g. "Samsung Galaxy A14" (ask Backend to include this on the job)
   state: JobState;
   quote: Quote;
   scheduledAt: string;
   serviceMode: ServiceMode;
   events: { state: JobState; at: string; note?: string; photos?: string[] }[];
+  changeRequest?: ChangeRequest; // present only while state is "awaiting_approval"
+  finalTotal?: number; // quote total plus any approved extra work
+  sentBack?: boolean; // the customer may send a job back from Ready once only
+  paymentMethod?: PaymentMethod;
+  completedAt?: string;
   warrantyEndsAt?: string;
+};
+
+// Payment is only recorded, never processed (no gateway in the MVP).
+export type PaymentMethod = "cash" | "transfer";
+
+export type ClaimStatus = "open" | "technician_responded" | "escalated" | "resolved";
+
+export type Claim = {
+  id: string;
+  jobId: string;
+  description: string;
+  photos: string[];
+  status: ClaimStatus;
+  createdAt: string;
+  respondBy: string; // 24h after creation; after that an admin steps in
+};
+
+export type AppNotification = {
+  id: string;
+  title: string;
+  body: string;
+  at: string;
+  read: boolean;
+  // Where tapping it goes. Backend decides the exact shape; this is our guess.
+  target?: { screen: "quotes" | "progress" | "record"; id: string };
 };

@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { Href, useRouter } from "expo-router";
 import { ReactNode, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -30,11 +30,33 @@ export function Screen({ children, style }: { children: ReactNode; style?: ViewS
   return <View style={[{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }, style]}>{children}</View>;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const fmtDate = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+};
+export const fmtDateTime = (iso: string) => {
+  const d = new Date(iso);
+  const h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, "0");
+  return `${fmtDate(iso)}, ${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`;
+};
+export const daysLeft = (iso: string) => Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
+
+export const timeAgo = (iso: string) => {
+  const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (m < 1) return "Just now";
+  if (m < 60) return `${m}m ago`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ago`;
+  return `${Math.floor(m / 1440)}d ago`;
+};
+
 export function Header({ title, onBack }: { title: string; onBack?: () => void }) {
   const router = useRouter();
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace("/" as Href));
   return (
     <View style={s.header}>
-      <Pressable onPress={onBack ?? (() => router.back())} hitSlop={14}>
+      <Pressable onPress={onBack ?? goBack} hitSlop={14}>
         <Ionicons name="arrow-back" size={22} color={colors.text} />
       </Pressable>
       <Text style={s.headerTitle}>{title}</Text>
@@ -131,6 +153,46 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
 
 export function ErrorText({ children }: { children?: string | null }) {
   return children ? <Text style={s.error}>{children}</Text> : null;
+}
+
+const PILL = {
+  info: { bg: colors.soft, fg: colors.primaryDark },
+  ok: { bg: "#DDF3E6", fg: colors.ok },
+  warn: { bg: "#FBEFD0", fg: "#9A6B00" },
+  danger: { bg: colors.dangerSoft, fg: colors.danger },
+  muted: { bg: "#E6E8F0", fg: colors.muted },
+} as const;
+
+export function Pill({ label, tone = "info" }: { label: string; tone?: keyof typeof PILL }) {
+  const t = PILL[tone];
+  return (
+    <View style={{ backgroundColor: t.bg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, alignSelf: "flex-start" }}>
+      <Text style={{ color: t.fg, fontSize: 12, fontWeight: "600" }}>{label}</Text>
+    </View>
+  );
+}
+
+export function VerifiedPill({ verified }: { verified: boolean }) {
+  if (!verified) return <Pill label="Not verified" tone="muted" />;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: PILL.ok.bg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, alignSelf: "flex-start" }}>
+      <Ionicons name="checkmark-circle" size={13} color={PILL.ok.fg} />
+      <Text style={{ color: PILL.ok.fg, fontSize: 12, fontWeight: "600", marginLeft: 4 }}>Verified</Text>
+    </View>
+  );
+}
+
+// One line of a price breakdown. `bold` is used for totals.
+export function PriceRow({ label, value, bold, note }: { label: string; value: string; bold?: boolean; note?: string }) {
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 5 }}>
+      <View style={{ flex: 1, paddingRight: 12 }}>
+        <Text style={{ color: colors.text, fontWeight: bold ? "700" : "400", fontSize: bold ? 16 : 14 }}>{label}</Text>
+        {note ? <Text style={{ color: colors.muted, fontSize: 12 }}>{note}</Text> : null}
+      </View>
+      <Text style={{ color: bold ? colors.primaryDark : colors.text, fontWeight: bold ? "800" : "500", fontSize: bold ? 16 : 14 }}>{value}</Text>
+    </View>
+  );
 }
 
 const s = StyleSheet.create({

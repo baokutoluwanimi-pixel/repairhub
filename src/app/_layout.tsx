@@ -4,7 +4,6 @@ import { useEffect } from "react";
 
 const PUBLIC = ["welcome", "login", "register"];
 
-// Sends signed-out users to /welcome, and signed-in users to their own side of the app.
 function Gate() {
   const { user, loading } = useAuth();
   const segments = useSegments();

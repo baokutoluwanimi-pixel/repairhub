@@ -1,11 +1,14 @@
 import { colors } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+// Local type: the react-navigation package is not installed directly, so we describe only what we use.
 type BottomTabBarProps = {
   state: { index: number; routes: { key: string; name: string }[] };
   navigation: any;
 };
+
 type Cfg = { label: string; icon: keyof typeof Ionicons.glyphMap };
 
 // Only these routes get a button. Every other route in the folder stays reachable by navigation but hidden here.
@@ -30,7 +33,10 @@ export default function PillTabBar({ state, navigation }: BottomTabBarProps) {
         return (
           <Pressable
             key={route.key}
-            onPress={() => navigation.navigate(route.name as never)}
+            onPress={() =>
+              router.navigate(
+                (route.name === "index" ? "/(customer)" : `/(customer)/${route.name}`) as any)}
+           
             style={[s.item, focused && s.itemOn]}
           >
             <Ionicons name={cfg.icon} size={20} color={focused ? "#fff" : colors.text} />

@@ -1,9 +1,9 @@
-import { Button, Chip, colors, ErrorText, money } from "@/components/ui";
+import { Button, Card, Chip, colors, ErrorText, Header, money, Pill, Screen, TAB_SPACE, VerifiedPill } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { Quote, RepairRequest } from "@/types";
 import { Href, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 
 function timeLeft(deadline: string) {
   const ms = new Date(deadline).getTime() - Date.now();
@@ -13,16 +13,21 @@ function timeLeft(deadline: string) {
   return `${h}h ${m}m left to choose`;
 }
 
-const gradeColor = { original: colors.ok, compatible: colors.primaryDark, used: colors.muted } as const;
+const GRADE = {
+  original: { label: "Original part", tone: "ok" },
+  compatible: { label: "Compatible part", tone: "info" },
+  used: { label: "Used part", tone: "muted" },
+} as const;
 
 export default function QuoteComparison() {
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
+  console.log("QUOTES MOUNTED", requestId);
   const router = useRouter();
   const [request, setRequest] = useState<RepairRequest | null>(null);
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<"price" | "warranty">("price");
-  const [accepting, setAccepting] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [, tick] = useState(0);
 
   async function load() {
@@ -48,101 +53,78 @@ export default function QuoteComparison() {
     return [...quotes].sort((a, b) => (sort === "price" ? a.total - b.total : b.warrantyDays - a.warrantyDays));
   }, [quotes, sort]);
 
-  function accept(q: Quote) {
-    Alert.alert(
-      "Book this technician?",
-      `${q.technician.name} · ${money(q.total)}\nThe other quotes will be closed.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Book",
-          onPress: async () => {
-            setAccepting(q.id);
-            try {
-              await api.acceptQuote(q.id);
-              Alert.alert("Booked", "Your technician has been told. Job tracking comes next.");
-              router.replace("/requests" as Href);
-            } catch (e) {
-              Alert.alert("Couldn't book", e instanceof ApiError ? e.message : "Try again");
-            } finally {
-              setAccepting(null);
-            }
-          },
-        },
-      ]
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={{ padding: 20 }}>
-        <ErrorText>{error}</ErrorText>
-        <Button title="Try again" onPress={load} />
-      </View>
-    );
-  }
-  if (!quotes || !request) return <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />;
+  const open = (id: string) => router.push(`/quote-details/${id}` as Href);
 
   return (
-    <FlatList
-      data={sorted}
-      keyExtractor={(q) => q.id}
-      contentContainerStyle={{ padding: 16 }}
-      ListHeaderComponent={
-        <View style={{ marginBottom: 12 }}>
-          <Text style={{ fontWeight: "800", fontSize: 18 }}>{request.brand} {request.model}</Text>
-          <Text style={{ color: colors.primaryDark, fontWeight: "600", marginVertical: 4 }}>{timeLeft(request.quoteDeadline)}</Text>
-          <View style={{ flexDirection: "row", marginTop: 8 }}>
+    <Screen>
+      <Header title="Compare quotes" />
+      {error ? (
+        <View style={{ padding: 20 }}>
+          <ErrorText>{error}</ErrorText>
+          <Button title="Try again" onPress={load} />
+        </View>
+      ) : !quotes || !request ? (
+        <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: TAB_SPACE }}>
+          <Text style={{ fontWeight: "800", fontSize: 20, color: colors.text }}>{request.brand} {request.model}</Text>
+          <Text style={{ color: colors.primaryDark, fontWeight: "600", marginTop: 4, marginBottom: 14 }}>{timeLeft(request.quoteDeadline)}</Text>
+
+          <View style={{ flexDirection: "row", marginBottom: 6 }}>
             <Chip label="Lowest price" selected={sort === "price"} onPress={() => setSort("price")} />
             <Chip label="Longest warranty" selected={sort === "warranty"} onPress={() => setSort("warranty")} />
           </View>
-        </View>
-      }
-      ListEmptyComponent={
-        <Text style={{ color: colors.muted, textAlign: "center", marginTop: 40 }}>
-          No quotes yet. We'll alert you when one arrives.
-        </Text>
-      }
-      renderItem={({ item: q }) => (
-        <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 14, marginBottom: 14 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <Text style={{ fontWeight: "800", fontSize: 16 }}>{q.technician.name}</Text>
-            <Text style={{ fontWeight: "800", fontSize: 18, color: colors.primaryDark }}>{money(q.total)}</Text>
-          </View>
-          <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
-            {q.technician.identityVerified ? "✓ Identity verified (ID and address checked, skill not assessed)" : "Not verified"}
-            {" · "}
-            {q.technician.completedJobs > 0 ? `${q.technician.completedJobs} jobs completed` : "New on RepairHub"}
-          </Text>
 
-          <View style={{ marginTop: 10 }}>
-            <Row label="Diagnosis fee" value={money(q.diagnosisFee)} />
-            <Row label="Labour" value={money(q.labour)} />
-            {q.parts.map((p, i) => (
-              <Row
-                key={i}
-                label={`${p.name} (${p.grade})`}
-                labelColor={gradeColor[p.grade]}
-                value={money(p.cost)}
-              />
-            ))}
-          </View>
+          {sorted.length === 0 && (
+            <Text style={{ color: colors.muted, textAlign: "center", marginTop: 40 }}>No quotes yet. We'll alert you when one arrives.</Text>
+          )}
 
-          <Text style={{ marginTop: 8, color: colors.muted }}>
-            {q.durationDays} day{q.durationDays > 1 ? "s" : ""} · {q.warrantyDays}-day warranty
-          </Text>
-          <Button title="Book this technician" onPress={() => accept(q)} loading={accepting === q.id} />
-        </View>
+          {sorted.map((q) => {
+            const on = selected === q.id;
+            const grade = GRADE[q.parts[0]?.grade ?? "used"];
+            return (
+              <Pressable key={q.id} onPress={() => setSelected(q.id)} style={{ marginTop: 12 }}>
+                <Card style={{ borderWidth: 1.5, borderColor: on ? colors.primary : "transparent", backgroundColor: on ? "#F4F7FF" : colors.card }}>
+                  <View style={{ flexDirection: "row", alignItems: "center" }}>
+                    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.soft, alignItems: "center", justifyContent: "center", marginRight: 12 }}>
+                      <Text style={{ color: colors.primaryDark, fontWeight: "700" }}>{q.technician.name.charAt(0)}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontWeight: "700", fontSize: 16, color: colors.text, marginBottom: 4 }}>{q.technician.name}</Text>
+                      <VerifiedPill verified={q.technician.identityVerified} />
+                    </View>
+                    <Text style={{ fontWeight: "800", fontSize: 20, color: colors.primaryDark }}>{money(q.total)}</Text>
+                  </View>
+
+                  <Text style={{ color: colors.muted, fontSize: 13, marginTop: 12 }}>
+                    {q.technician.completedJobs > 0 ? `${q.technician.completedJobs} jobs completed` : "New on RepairHub"}
+                    {" · "}{q.durationDays} day{q.durationDays > 1 ? "s" : ""} · {q.warrantyDays}-day warranty
+                  </Text>
+                  <View style={{ marginTop: 10, flexDirection: "row" }}>
+                    <Pill label={grade.label} tone={grade.tone} />
+                  </View>
+
+                  <Button
+                    title={on ? "Selected" : "Choose quote"}
+                    variant={on ? "primary" : "outline"}
+                    onPress={() => setSelected(q.id)}
+                  />
+                  <Pressable onPress={() => open(q.id)} hitSlop={8} style={{ alignItems: "center", paddingVertical: 6 }}>
+                    <Text style={{ color: colors.primaryDark, fontWeight: "600" }}>See full breakdown</Text>
+                  </Pressable>
+                </Card>
+              </Pressable>
+            );
+          })}
+
+          {sorted.length > 0 && (
+            <View style={{ marginTop: 16 }}>
+              <Button title="Continue with selected quote" disabled={!selected} onPress={() => selected && open(selected)} />
+              {!selected && <Text style={{ color: colors.muted, textAlign: "center", fontSize: 12 }}>Choose a quote to continue</Text>}
+            </View>
+          )}
+        </ScrollView>
       )}
-    />
-  );
-}
-
-function Row({ label, value, labelColor }: { label: string; value: string; labelColor?: string }) {
-  return (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 }}>
-      <Text style={{ color: labelColor ?? colors.text }}>{label}</Text>
-      <Text>{value}</Text>
-    </View>
+    </Screen>
   );
 }
