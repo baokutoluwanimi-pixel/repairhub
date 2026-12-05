@@ -1,14 +1,16 @@
+import PhotoPicker from "@/components/PhotoPicker";
 import { Button, Card, colors, ErrorText, Field, Header, money, PriceRow, RadioCard, Screen, TAB_SPACE } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { Job, PaymentMethod } from "@/types";
 import { Href, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, ScrollView, Text, View } from "react-native";
 
 const METHODS: { id: PaymentMethod; label: string }[] = [
   { id: "cash", label: "Cash" },
   { id: "transfer", label: "Bank transfer" },
 ];
+const GRADE_LABEL = { original: "Original", compatible: "Compatible", used: "Used" } as const;
 
 export default function ConfirmRepair() {
   const { jobId } = useLocalSearchParams<{ jobId: string }>();
@@ -19,6 +21,7 @@ export default function ConfirmRepair() {
   const [busy, setBusy] = useState<"confirm" | "back" | null>(null);
   const [backOpen, setBackOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -66,10 +69,11 @@ export default function ConfirmRepair() {
   async function sendBack() {
     if (!job) return;
     if (reason.trim().length < 10) return setFormError("Tell the technician what still needs fixing (at least 10 characters).");
+    if (photos.length < 1) return setFormError("Add at least one photo showing the problem.");
     setFormError(null);
     setBusy("back");
     try {
-      await api.sendBackJob(job.id, reason.trim());
+      await api.sendBackJob(job.id, reason.trim(), photos);
       router.replace(`/progress/${job.id}` as Href);
     } catch (e) {
       setFormError(e instanceof ApiError ? e.message : "Couldn't send it back. Try again.");
@@ -79,6 +83,7 @@ export default function ConfirmRepair() {
   }
 
   const readyNote = job?.events.find((e) => e.state === "ready")?.note;
+  const parts = job ? job.partsUsed ?? job.quote.parts : [];
 
   return (
     <Screen>
@@ -101,10 +106,22 @@ export default function ConfirmRepair() {
             <Text style={{ fontWeight: "800", fontSize: 18, color: colors.text }}>{job.device}</Text>
             <Text style={{ color: colors.muted, marginTop: 4 }}>{job.quote.technician.name} says your repair is ready.</Text>
             {readyNote ? <Text style={{ color: colors.text, marginTop: 10 }}>{readyNote}</Text> : null}
+            {job.readyPhotos && job.readyPhotos.length > 0 && (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 12 }}>
+                {job.readyPhotos.map((uri) => (
+                  <Image key={uri} source={{ uri }} style={{ width: 84, height: 84, borderRadius: 12, marginRight: 8, marginBottom: 8 }} />
+                ))}
+              </View>
+            )}
           </Card>
 
-          <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 8 }}>Amount</Text>
+          <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 8 }}>What was fitted</Text>
           <Card style={{ marginBottom: 16 }}>
+            {parts.map((p, i) => (
+              <PriceRow key={i} label={p.name} note={`${GRADE_LABEL[p.grade]} part`} value={money(p.cost)} />
+            ))}
+            <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 8 }} />
+            <PriceRow label="Warranty" value={`${job.quote.warrantyDays} days`} />
             <PriceRow label="Total to pay the technician" value={money(job.finalTotal ?? job.quote.total)} bold />
           </Card>
 
@@ -125,7 +142,7 @@ export default function ConfirmRepair() {
 
           {job.sentBack ? (
             <Text style={{ color: colors.muted, textAlign: "center", fontSize: 13 }}>
-              You've already sent this repair back once, so it can't be sent back again.
+              You've already sent this repair back once. If it still isn't fixed, confirm it, then raise a warranty claim from the repair record.
             </Text>
           ) : !backOpen ? (
             <Button title="Something isn't right? Send back" variant="outline" onPress={() => setBackOpen(true)} />
@@ -138,7 +155,8 @@ export default function ConfirmRepair() {
                 value={reason}
                 onChangeText={setReason}
               />
-              <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>You can only send a repair back once.</Text>
+              <PhotoPicker photos={photos} onChange={setPhotos} required />
+              <Text style={{ color: colors.muted, fontSize: 12, marginVertical: 8 }}>You can only send a repair back once.</Text>
               <Button title="Send back to technician" variant="outline" onPress={sendBack} loading={busy === "back"} disabled={busy === "confirm"} />
             </>
           )}

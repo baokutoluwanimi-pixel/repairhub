@@ -5,14 +5,17 @@ import { ChangeDecision, Job, JobState } from "@/types";
 import { Ionicons } from "@expo/vector-icons";
 import { Href, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 
-// The main line of a repair. "awaiting_approval" sits inside the repairing step; "cancelled" is off the line.
-const STEPS: JobState[] = ["booked", "diagnosed", "parts_ordered", "repairing", "ready", "completed"];
+const GRADE_LABEL = { original: "Original", compatible: "Compatible", used: "Used" } as const;
 
-function stepIndex(state: JobState) {
-  if (state === "awaiting_approval") return STEPS.indexOf("repairing");
-  return STEPS.indexOf(state); // -1 for cancelled
+// The main line of a repair. "Parts ordered" is optional (PRD), so it only shows when the job went through it.
+// "awaiting_approval" sits inside the repairing step; "cancelled" is off the line.
+const ALL_STEPS: JobState[] = ["booked", "diagnosed", "parts_ordered", "repairing", "ready", "completed"];
+
+function stepsFor(job: Job): JobState[] {
+  const usedParts = job.state === "parts_ordered" || job.events.some((e) => e.state === "parts_ordered");
+  return ALL_STEPS.filter((s) => s !== "parts_ordered" || usedParts);
 }
 
 export default function RepairProgress() {
@@ -21,7 +24,7 @@ export default function RepairProgress() {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [deciding, setDeciding] = useState<ChangeDecision | null>(null);
+  const [deciding, setDeciding] = useState<ChangeDecision | "cancel" | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -51,11 +54,15 @@ export default function RepairProgress() {
     }
   }
 
+  const reachedDiagnosed = !!job?.events.some((e) => e.state === "diagnosed");
+
   function confirmReject() {
     if (!job) return;
     Alert.alert(
       "Reject the extra work?",
-      `The repair will be cancelled and you will owe the diagnosis fee of ${money(job.quote.diagnosisFee)}.`,
+      reachedDiagnosed
+        ? `The repair will be cancelled and you will owe the diagnosis fee of ${money(job.quote.diagnosisFee)}.`
+        : "The repair will be cancelled. Nothing is owed because the technician hasn't diagnosed it yet.",
       [
         { text: "Go back", style: "cancel" },
         { text: "Reject and cancel", style: "destructive", onPress: () => decide("reject") },
@@ -63,9 +70,33 @@ export default function RepairProgress() {
     );
   }
 
-  const idx = job ? stepIndex(job.state) : -1;
+  function confirmCancelBooking() {
+    if (!job) return;
+    Alert.alert("Cancel this booking?", "Nothing is owed because the work hasn't started.", [
+      { text: "Keep booking", style: "cancel" },
+      {
+        text: "Cancel booking",
+        style: "destructive",
+        onPress: async () => {
+          setDeciding("cancel");
+          try {
+            setJob(await api.cancelJob(job.id));
+          } catch (e) {
+            Alert.alert("Couldn't cancel", e instanceof ApiError ? e.message : "Try again");
+            load();
+          } finally {
+            setDeciding(null);
+          }
+        },
+      },
+    ]);
+  }
+
+  const steps = job ? stepsFor(job) : [];
+  const idx = job ? steps.indexOf(job.state === "awaiting_approval" ? "repairing" : job.state) : -1;
   const mode = SERVICE_MODES.find((m) => m.id === job?.serviceMode)?.label;
   const change = job?.changeRequest;
+  const cancelNote = job?.events.filter((e) => e.state === "cancelled").pop()?.note;
 
   return (
     <Screen>
@@ -106,11 +137,40 @@ export default function RepairProgress() {
             </Text>
           </Card>
 
+          {job.contact && job.state !== "cancelled" && (
+            <Card style={{ marginBottom: 16 }}>
+              <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 8 }}>Your technician</Text>
+              <Pressable
+                onPress={() => Linking.openURL(`tel:${job.contact!.phone.replace(/\s/g, "")}`)}
+                style={{ flexDirection: "row", alignItems: "center", paddingVertical: 4 }}
+              >
+                <Ionicons name="call-outline" size={18} color={colors.primary} style={{ marginRight: 10 }} />
+                <Text style={{ color: colors.primaryDark, fontWeight: "600" }}>{job.contact.phone}</Text>
+              </Pressable>
+              {job.serviceMode === "drop_off" && job.contact.workshopAddress ? (
+                <View style={{ flexDirection: "row", alignItems: "flex-start", paddingVertical: 4 }}>
+                  <Ionicons name="location-outline" size={18} color={colors.primary} style={{ marginRight: 10, marginTop: 1 }} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>Drop your device at</Text>
+                    <Text style={{ color: colors.text }}>{job.contact.workshopAddress}</Text>
+                  </View>
+                </View>
+              ) : job.serviceMode === "home_visit" ? (
+                <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>
+                  The technician will visit you at the address on your request.
+                </Text>
+              ) : null}
+            </Card>
+          )}
+
           {job.state === "cancelled" && (
             <Card style={{ marginBottom: 16, borderWidth: 1.5, borderColor: colors.danger }}>
               <Pill label="Cancelled" tone="danger" />
-              <Text style={{ color: colors.text, marginTop: 8 }}>
-                This repair was cancelled. The diagnosis fee of {money(job.quote.diagnosisFee)} is still owed to the technician.
+              {cancelNote ? <Text style={{ color: colors.text, marginTop: 8 }}>{cancelNote}</Text> : null}
+              <Text style={{ color: colors.text, marginTop: 6 }}>
+                {reachedDiagnosed
+                  ? `The diagnosis fee of ${money(job.quote.diagnosisFee)} is owed to the technician.`
+                  : "Nothing is owed."}
               </Text>
             </Card>
           )}
@@ -122,29 +182,35 @@ export default function RepairProgress() {
               <Text style={{ color: colors.text, marginTop: 6, lineHeight: 20 }}>{change.description}</Text>
               <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 12 }} />
               <PriceRow label="Original total" value={money(job.quote.total)} />
-              <PriceRow label="Extra work" value={`+ ${money(change.extraCost)}`} />
+              {change.lines.map((l, i) => (
+                <PriceRow key={i} label={l.name} note={`${GRADE_LABEL[l.grade]} part`} value={`+ ${money(l.cost)}`} />
+              ))}
               <PriceRow label="New total" value={money(change.newTotal)} bold />
               <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8, marginBottom: 6 }}>
                 The repair is paused until you decide.
               </Text>
               <Button title="Approve extra work" loading={deciding === "approve"} disabled={!!deciding} onPress={() => decide("approve")} />
-              <Button title="Keep original scope" variant="outline" loading={deciding === "original_scope"} disabled={!!deciding} onPress={() => decide("original_scope")} />
+              {change.originalScopePossible && (
+                <Button title="Keep original scope" variant="outline" loading={deciding === "original_scope"} disabled={!!deciding} onPress={() => decide("original_scope")} />
+              )}
               <Text onPress={deciding ? undefined : confirmReject} style={{ color: colors.danger, fontWeight: "600", textAlign: "center", paddingVertical: 10 }}>
                 Reject and cancel repair
               </Text>
               <Text style={{ color: colors.muted, fontSize: 12, textAlign: "center" }}>
-                Rejecting cancels the job. You will owe the diagnosis fee ({money(job.quote.diagnosisFee)}).
+                {reachedDiagnosed
+                  ? `Rejecting cancels the job. You will owe the diagnosis fee (${money(job.quote.diagnosisFee)}).`
+                  : "Rejecting cancels the job. Nothing is owed."}
               </Text>
             </Card>
           )}
 
           <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 10 }}>Status</Text>
           <Card style={{ marginBottom: 16 }}>
-            {STEPS.map((st, i) => {
+            {steps.map((st, i) => {
               const done = i < idx || (i === idx && job.state === "completed");
               const current = i === idx && !done;
               const event = job.events.find((e) => e.state === st);
-              const last = i === STEPS.length - 1;
+              const last = i === steps.length - 1;
               return (
                 <View key={st} style={{ flexDirection: "row", minHeight: last ? 28 : 56 }}>
                   <View style={{ alignItems: "center", width: 28, marginRight: 12 }}>
@@ -172,11 +238,16 @@ export default function RepairProgress() {
             })}
           </Card>
 
+          {job.state === "booked" && (
+            <Text
+              onPress={deciding ? undefined : confirmCancelBooking}
+              style={{ color: colors.danger, fontWeight: "600", textAlign: "center", paddingVertical: 10 }}
+            >
+              {deciding === "cancel" ? "Cancelling..." : "Cancel booking"}
+            </Text>
+          )}
           {job.state === "ready" && (
-            <Button
-              title="Confirm and record payment"
-              onPress={() => router.push(`/confirm/${job.id}` as Href)}
-            />
+            <Button title="Confirm and record payment" onPress={() => router.push(`/confirm/${job.id}` as Href)} />
           )}
           {job.state === "completed" && (
             <Button title="View repair record" onPress={() => router.push(`/record/${job.id}` as Href)} />

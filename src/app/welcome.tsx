@@ -1,8 +1,8 @@
 import { Button, Screen, colors } from "@/components/ui";
 import { Href, Link, useRouter } from "expo-router";
-import { Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 
-// The Figma landing screen has a photo collage. Add it later as an <Image> above the title.
+// The Figma landing screen has a photo collage. 
 export default function Welcome() {
   const router = useRouter();
   return (
@@ -19,6 +19,11 @@ export default function Welcome() {
         </View>
 
         <View style={{ flex: 1, justifyContent: "center" }}>
+            <Image
+              source={require("../../assets/images/welcome-collage.jpg.jpg")}
+              style={{ width: "100%", height: undefined, aspectRatio: 348 / 175, marginBottom: 28 }}
+              resizeMode="contain"
+          />
           <Text style={{ fontSize: 30, fontWeight: "800", color: colors.text, textAlign: "center" }}>
             Fast, reliable repairs at your doorstep.
           </Text>

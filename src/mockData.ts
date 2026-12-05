@@ -1,4 +1,4 @@
-import { AppNotification, Job, Quote, RepairRequest } from "./types";
+import { AppNotification, Claim, Job, Quote, RepairRequest } from "./types";
 
 const hours = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
 
@@ -68,8 +68,10 @@ export const mockJobs: Record<string, Job> = {
     ],
     changeRequest: {
       description: "The display connector on the board is also damaged and has to be replaced for the new screen to work.",
+      lines: [{ name: "Display connector", grade: "compatible", cost: 6500 }],
       extraCost: 6500,
       newTotal: mockQuotes[0].total + 6500,
+      originalScopePossible: true,
       requestedAt: hours(-1),
     },
   },
@@ -132,3 +134,18 @@ export const mockNotifications: AppNotification[] = [
   { id: "n3", title: "Your repair is ready", body: "Your Lenovo IdeaPad 3 is ready. Confirm to finish.", at: hours(-3), read: false, target: { screen: "progress", id: "job_5" } },
   { id: "n4", title: "Repair completed", body: "Your Tecno Spark 10 repair record is saved.", at: days(-3), read: true, target: { screen: "record", id: "job_3" } },
 ];
+
+// Contact details are revealed on booking. Same fake details for every mock job.
+Object.values(mockJobs).forEach((j) => {
+  j.contact = {
+    phone: "0803 123 4567",
+    workshopAddress: j.serviceMode === "drop_off" ? "12 Allen Avenue, Ikeja, Lagos" : undefined,
+  };
+});
+
+// One claim per job in mock mode, filled in when the customer raises a claim.
+export const mockClaims: Record<string, Claim> = {};
+
+// Used to put the demo request back to "quoted" whenever a new request is created, so the flow can be re-tested.
+export const resetMockRequest = () =>
+  Object.assign(mockRequest, { status: "quoted", closedReason: undefined, quoteDeadline: hours(40), quoteCount: 3 } as Partial<RepairRequest>);

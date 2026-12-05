@@ -58,6 +58,8 @@ export default function QuoteDetails() {
   }
 
   const mode = SERVICE_MODES.find((m) => m.id === request?.serviceMode)?.label;
+  // Quotes can only be accepted while the request's 48-hour window is open.
+  const closed = !!request && (request.status === "closed" || new Date(request.quoteDeadline).getTime() <= Date.now());
 
   return (
     <Screen>
@@ -113,7 +115,12 @@ export default function QuoteDetails() {
             </Text>
           </View>
 
-          <Button title="Send repair request" onPress={send} loading={sending} />
+          {closed && (
+            <Text style={{ color: colors.danger, textAlign: "center", marginBottom: 8 }}>
+              This request is closed, so this quote can no longer be accepted.
+            </Text>
+          )}
+          <Button title="Send repair request" onPress={send} loading={sending} disabled={closed} />
           <Button title="Back to quotes" variant="outline" onPress={() => router.back()} />
         </ScrollView>
       )}

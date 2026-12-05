@@ -55,9 +55,11 @@ export type Quote = {
 
 // Raised by the technician mid-repair. The job is frozen until the customer decides.
 export type ChangeRequest = {
-  description: string;
+  description: string; // the reason
+  lines: PartLine[]; // the new line items being added
   extraCost: number;
   newTotal: number; // computed by the server
+  originalScopePossible: boolean; // only when the technician says the original job can still be done
   requestedAt: string;
 };
 
@@ -74,6 +76,9 @@ export type Job = {
   events: { state: JobState; at: string; note?: string; photos?: string[] }[];
   changeRequest?: ChangeRequest; // present only while state is "awaiting_approval"
   finalTotal?: number; // quote total plus any approved extra work
+  contact?: { phone: string; workshopAddress?: string }; // revealed to both sides on booking, never before
+  partsUsed?: PartLine[]; // recorded by the technician at Ready (falls back to the quote's parts)
+  readyPhotos?: string[]; // at least one photo is attached at Ready
   sentBack?: boolean; // the customer may send a job back from Ready once only
   paymentMethod?: PaymentMethod;
   completedAt?: string;

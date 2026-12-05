@@ -1,8 +1,7 @@
-import { Card, Chip, colors, ErrorText, fmtDate, money, Pill, Screen, TAB_SPACE } from "@/components/ui";
+import { Card, Chip, colors, daysLeft, ErrorText, fmtDate, money, Pill, Screen, TAB_SPACE } from "@/components/ui";
 import { CATEGORIES, JOB_STATE_LABELS } from "@/config";
 import { api, ApiError } from "@/lib/api";
-import { mockRequest } from "@/mockData";
-import { Job, JobState } from "@/types";
+import { Job, JobState, RepairRequest } from "@/types";
 import { Ionicons } from "@expo/vector-icons";
 import { Href, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -15,16 +14,28 @@ const TONE: Partial<Record<JobState, "info" | "ok" | "warn" | "danger" | "muted"
   cancelled: "danger",
 };
 
+function windowLeft(deadline: string) {
+  const ms = new Date(deadline).getTime() - Date.now();
+  if (ms <= 0) return "Quote window closed";
+  return `${Math.floor(ms / 3600_000)}h left to choose`;
+}
+
 export default function Repairs() {
   const router = useRouter();
   const [tab, setTab] = useState<"active" | "history">("active");
   const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [requests, setRequests] = useState<RepairRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       setError(null);
-      api.getMyJobs().then(setJobs).catch((e) => setError(e instanceof ApiError ? e.message : "Couldn't load your repairs"));
+      Promise.all([api.getMyJobs(), api.getMyRequests()])
+        .then(([j, r]) => {
+          setJobs(j);
+          setRequests(r);
+        })
+        .catch((e) => setError(e instanceof ApiError ? e.message : "Couldn't load your repairs"));
     }, [])
   );
 
@@ -50,19 +61,28 @@ export default function Repairs() {
 
         {tab === "active" && jobs && (
           <>
-            {/* Temporary: the one mock request that has quotes waiting. Replace with api.getMyRequests when the endpoint exists. */}
-            <Pressable onPress={() => router.push(`/quotes/${mockRequest.id}` as Href)} style={{ marginTop: 12 }}>
-              <Card>
-                <Pill label={`${mockRequest.quoteCount} quotes waiting`} tone="info" />
-                <Text style={{ fontWeight: "700", fontSize: 16, color: colors.text, marginTop: 8 }}>{mockRequest.brand} {mockRequest.model}</Text>
-                <Text style={{ color: colors.muted, marginTop: 2 }}>{CATEGORIES.find((c) => c.id === mockRequest.category)?.label} · {mockRequest.area}</Text>
-                <Text style={{ color: colors.primaryDark, marginTop: 10, fontWeight: "600" }}>Tap to compare quotes</Text>
-              </Card>
-            </Pressable>
+            {requests.map((r) => (
+              <Pressable key={r.id} onPress={() => router.push(`/quotes/${r.id}` as Href)} style={{ marginTop: 12 }}>
+                <Card>
+                  <Pill label={r.quoteCount > 0 ? `${r.quoteCount} quotes waiting` : "Waiting for quotes"} tone="info" />
+                  <Text style={{ fontWeight: "700", fontSize: 16, color: colors.text, marginTop: 8 }}>{r.brand} {r.model}</Text>
+                  <Text style={{ color: colors.muted, marginTop: 2 }}>{CATEGORIES.find((c) => c.id === r.category)?.label} · {r.area}</Text>
+                  <Text style={{ color: colors.primaryDark, marginTop: 10, fontWeight: "600" }}>
+                    {windowLeft(r.quoteDeadline)}{r.quoteCount > 0 ? " · tap to compare" : ""}
+                  </Text>
+                </Card>
+              </Pressable>
+            ))}
 
             {active.map((j) => (
               <JobCard key={j.id} job={j} onPress={() => openJob(j)} />
             ))}
+
+            {requests.length === 0 && active.length === 0 && (
+              <Text style={{ color: colors.muted, textAlign: "center", marginTop: 40 }}>
+                No active repairs. Start a request from the Dashboard.
+              </Text>
+            )}
           </>
         )}
 
@@ -81,6 +101,7 @@ export default function Repairs() {
 }
 
 function JobCard({ job, onPress }: { job: Job; onPress: () => void }) {
+  const warrantyLeft = job.warrantyEndsAt ? daysLeft(job.warrantyEndsAt) : 0;
   return (
     <Pressable onPress={onPress} style={{ marginTop: 12 }}>
       <Card style={{ flexDirection: "row", alignItems: "center" }}>
@@ -90,8 +111,10 @@ function JobCard({ job, onPress }: { job: Job; onPress: () => void }) {
           <Text style={{ color: colors.muted, marginTop: 2 }}>
             {job.quote.technician.name} · {money(job.finalTotal ?? job.quote.total)}
           </Text>
-          {job.state === "completed" && job.completedAt ? (
-            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>Completed {fmtDate(job.completedAt)}</Text>
+          {job.state === "completed" && job.warrantyEndsAt ? (
+            <Text style={{ color: warrantyLeft > 0 ? colors.ok : colors.muted, fontSize: 12, marginTop: 2 }}>
+              {warrantyLeft > 0 ? "Warranty ends" : "Warranty ended"} {fmtDate(job.warrantyEndsAt)}
+            </Text>
           ) : null}
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.primary} />

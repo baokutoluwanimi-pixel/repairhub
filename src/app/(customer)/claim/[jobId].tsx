@@ -1,12 +1,12 @@
+import PhotoPicker from "@/components/PhotoPicker";
 import { Button, Card, colors, daysLeft, ErrorText, Field, fmtDate, Header, Screen, TAB_SPACE } from "@/components/ui";
 import { LIMITS } from "@/config";
 import { api, ApiError } from "@/lib/api";
 import { Claim, Job } from "@/types";
 import { Ionicons } from "@expo/vector-icons";
-import * as ImagePicker from "expo-image-picker";
 import { Href, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 
 const MIN_CHARS = 20;
 
@@ -36,29 +36,10 @@ export default function RaiseClaim() {
     }, [load])
   );
 
-  async function pick(fromCamera: boolean) {
-    const room = LIMITS.maxPhotos - photos.length;
-    if (room <= 0) return Alert.alert("Limit reached", `You can add up to ${LIMITS.maxPhotos} photos.`);
-
-    const perm = fromCamera
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return Alert.alert("Permission needed", "Allow access to add photos.");
-
-    const result = fromCamera
-      ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.6 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: room, quality: 0.6 });
-    if (result.canceled) return;
-
-    const maxBytes = LIMITS.maxPhotoMB * 1024 * 1024;
-    const ok = result.assets.filter((a) => !a.fileSize || a.fileSize <= maxBytes);
-    if (ok.length < result.assets.length) Alert.alert("Photo too large", `Each photo must be under ${LIMITS.maxPhotoMB}MB.`);
-    setPhotos((p) => [...p, ...ok.map((a) => a.uri)].slice(0, LIMITS.maxPhotos));
-  }
-
   async function submit() {
     if (!job) return;
     if (description.trim().length < MIN_CHARS) return setFormError(`Describe the problem in at least ${MIN_CHARS} characters.`);
+    if (photos.length < 1) return setFormError("Add at least one photo of the problem.");
     setFormError(null);
     setSending(true);
     try {
@@ -92,7 +73,8 @@ export default function RaiseClaim() {
             {job.quote.technician.name} has {LIMITS.claimResponseHours} hours to respond. If there's no response, an admin will review your claim.
           </Text>
           <View style={{ width: "100%" }}>
-            <Button title="Back to repairs" onPress={() => router.replace("/repairs" as Href)} />
+            <Button title="View repair record" onPress={() => router.replace(`/record/${job.id}` as Href)} />
+            <Button title="Back to repairs" variant="outline" onPress={() => router.replace("/repairs" as Href)} />
           </View>
         </View>
       ) : left <= 0 ? (
@@ -119,33 +101,9 @@ export default function RaiseClaim() {
             onChangeText={setDescription}
           />
 
-          <Text style={{ fontWeight: "500", color: colors.text, fontSize: 13, marginBottom: 8 }}>
-            Photos (optional, up to {LIMITS.maxPhotos})
-          </Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 8 }}>
-            {photos.map((uri) => (
-              <View key={uri} style={{ marginRight: 8, marginBottom: 8 }}>
-                <Image source={{ uri }} style={{ width: 84, height: 84, borderRadius: 12 }} />
-                <Pressable
-                  onPress={() => setPhotos((p) => p.filter((x) => x !== uri))}
-                  hitSlop={8}
-                  style={{ position: "absolute", top: -6, right: -6, width: 22, height: 22, borderRadius: 11, backgroundColor: colors.danger, alignItems: "center", justifyContent: "center" }}
-                >
-                  <Ionicons name="close" size={14} color="#fff" />
-                </Pressable>
-              </View>
-            ))}
-          </View>
-          <View style={{ flexDirection: "row", marginBottom: 8 }}>
-            <View style={{ flex: 1, marginRight: 6 }}>
-              <Button title="Take photo" variant="outline" onPress={() => pick(true)} />
-            </View>
-            <View style={{ flex: 1, marginLeft: 6 }}>
-              <Button title="From gallery" variant="outline" onPress={() => pick(false)} />
-            </View>
-          </View>
+          <PhotoPicker photos={photos} onChange={setPhotos} required />
 
-          <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>
+          <Text style={{ color: colors.muted, fontSize: 12, marginVertical: 8 }}>
             The technician has {LIMITS.claimResponseHours} hours to respond. After that, an admin reviews your claim.
           </Text>
           <ErrorText>{formError}</ErrorText>

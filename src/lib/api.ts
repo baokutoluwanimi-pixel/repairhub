@@ -1,5 +1,5 @@
 import { storage } from "@/lib/storage";
-import { mockJobs, mockNotifications, mockQuotes, mockRequest } from "@/mockData";
+import { mockClaims, mockJobs, mockNotifications, mockQuotes, mockRequest, resetMockRequest } from "@/mockData";
 import { AppNotification, CategoryId, ChangeDecision, Claim, Job, PartLine, PaymentMethod, Quote, RepairRequest, Role, ServiceMode, User } from "@/types";
 
 // Leave EXPO_PUBLIC_API_URL empty (in .env) to run on mock data.
@@ -88,7 +88,8 @@ export const api = {
   async createRequest(input: NewRequestInput): Promise<RepairRequest> {
     if (USE_MOCK) {
       await wait(900);
-      return { ...mockRequest, ...input, status: "open", quoteCount: 0 };
+      resetMockRequest(); // demo only: the new request gets the same 3 mock quotes
+      return { ...mockRequest, ...input, id: mockRequest.id, status: "quoted", quoteCount: 3 };
     }
     // TODO: create the request, then upload each photo one at a time (multipart) and attach it.
     const { photos, ...body } = input;
@@ -114,7 +115,20 @@ export const api = {
   async acceptQuote(quoteId: string): Promise<{ jobId: string }> {
     if (USE_MOCK) {
       await wait();
-      return { jobId: "job_1" };
+      const quote = mockQuotes.find((q) => q.id === quoteId);
+      if (!quote) throw new ApiError(404, "Quote not found");
+      if (new Date(mockRequest.quoteDeadline).getTime() < Date.now() || mockRequest.status === "closed") {
+        throw new ApiError(409, "The quote window for this request has closed");
+      }
+      Object.assign(mockRequest, { status: "closed", closedReason: "accepted" });
+      const now = new Date().toISOString();
+      mockJobs.job_6 = {
+        id: "job_6", requestId: mockRequest.id, device: `${mockRequest.brand} ${mockRequest.model}`, state: "booked",
+        quote, scheduledAt: new Date(Date.now() + 24 * 3600_000).toISOString(), serviceMode: mockRequest.serviceMode,
+        events: [{ state: "booked", at: now }],
+        contact: { phone: "0803 123 4567", workshopAddress: mockRequest.serviceMode === "drop_off" ? "12 Allen Avenue, Ikeja, Lagos" : undefined },
+      };
+      return { jobId: "job_6" };
     }
     return http(`/quotes/${quoteId}/accept`, { method: "POST" });
   },
@@ -187,7 +201,7 @@ export const api = {
   },
 
   // Send a Ready job back to the technician. Allowed once per job.
-  async sendBackJob(jobId: string, reason: string): Promise<Job> {
+  async sendBackJob(jobId: string, reason: string, photos: string[]): Promise<Job> {
     if (USE_MOCK) {
       await wait(700);
       const j = mockJobs[jobId];
@@ -195,9 +209,10 @@ export const api = {
       if (j.sentBack) throw new ApiError(409, "This repair has already been sent back once");
       j.state = "repairing";
       j.sentBack = true;
-      j.events = [...j.events, { state: "repairing", at: new Date().toISOString(), note: `Sent back: ${reason}` }];
+      j.events = [...j.events, { state: "repairing", at: new Date().toISOString(), note: `Sent back: ${reason}`, photos }];
       return { ...j };
     }
+    // TODO: upload each photo one at a time (multipart), then attach them to the send-back.
     return http(`/jobs/${jobId}/send-back`, { method: "POST", body: JSON.stringify({ reason }) });
   },
 
@@ -206,14 +221,65 @@ export const api = {
     if (USE_MOCK) {
       await wait(900);
       const now = Date.now();
-      return {
+      const claim: Claim = {
         id: "claim_" + now, jobId, description, photos, status: "open",
         createdAt: new Date(now).toISOString(),
         respondBy: new Date(now + 24 * 3600_000).toISOString(),
       };
+      mockClaims[jobId] = claim;
+      return claim;
     }
     // TODO: create the claim, then upload each photo one at a time (multipart), same as repair requests.
     return http(`/jobs/${jobId}/claims`, { method: "POST", body: JSON.stringify({ description }) });
+  },
+
+  async getMyRequests(): Promise<RepairRequest[]> {
+    if (USE_MOCK) {
+      await wait(300);
+      const expired = new Date(mockRequest.quoteDeadline).getTime() < Date.now();
+      return mockRequest.status === "closed" || expired ? [] : [{ ...mockRequest }];
+    }
+    return http("/requests");
+  },
+
+  // "None of these suit me": closes the request. The customer can raise a new one for the same item.
+  async rejectAllQuotes(requestId: string): Promise<void> {
+    if (USE_MOCK) {
+      await wait(500);
+      Object.assign(mockRequest, { status: "closed", closedReason: "rejected" });
+      return;
+    }
+    await http(`/requests/${requestId}/reject-all`, { method: "POST" });
+  },
+
+  async cancelRequest(requestId: string): Promise<void> {
+    if (USE_MOCK) {
+      await wait(500);
+      Object.assign(mockRequest, { status: "closed", closedReason: "cancelled" });
+      return;
+    }
+    await http(`/requests/${requestId}/cancel`, { method: "POST" });
+  },
+
+  // Customer cancels a booking before the visit. No reason needed, nothing owed (work has not started).
+  async cancelJob(jobId: string): Promise<Job> {
+    if (USE_MOCK) {
+      await wait(600);
+      const j = mockJobs[jobId];
+      if (!j || j.state !== "booked") throw new ApiError(409, "This booking can't be cancelled any more");
+      j.state = "cancelled";
+      j.events = [...j.events, { state: "cancelled", at: new Date().toISOString(), note: "You cancelled the booking." }];
+      return { ...j };
+    }
+    return http(`/jobs/${jobId}/cancel`, { method: "POST" });
+  },
+
+  async getClaimForJob(jobId: string): Promise<Claim | null> {
+    if (USE_MOCK) {
+      await wait(200);
+      return mockClaims[jobId] ?? null;
+    }
+    return http<Claim | null>(`/jobs/${jobId}/claims/latest`).catch(() => null);
   },
 
   async getNotifications(): Promise<AppNotification[]> {
