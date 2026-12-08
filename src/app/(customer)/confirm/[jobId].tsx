@@ -22,7 +22,8 @@ export default function ConfirmRepair() {
   const [backOpen, setBackOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [backError, setBackError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -41,8 +42,8 @@ export default function ConfirmRepair() {
 
   function confirm() {
     if (!job) return;
-    if (!method) return setFormError("Choose how you paid the technician.");
-    setFormError(null);
+    if (!method) return setPayError("Choose how you paid the technician.");
+    setPayError(null);
     Alert.alert(
       "Confirm this repair?",
       "You're saying the repair is done and you've paid. Your warranty starts today.",
@@ -56,7 +57,7 @@ export default function ConfirmRepair() {
               await api.confirmJob(job.id, method);
               router.replace(`/record/${job.id}` as Href);
             } catch (e) {
-              setFormError(e instanceof ApiError ? e.message : "Couldn't confirm. Try again.");
+              setPayError(e instanceof ApiError ? e.message : "Couldn't confirm. Try again.");
             } finally {
               setBusy(null);
             }
@@ -68,15 +69,15 @@ export default function ConfirmRepair() {
 
   async function sendBack() {
     if (!job) return;
-    if (reason.trim().length < 10) return setFormError("Tell the technician what still needs fixing (at least 10 characters).");
-    if (photos.length < 1) return setFormError("Add at least one photo showing the problem.");
-    setFormError(null);
+    if (reason.trim().length < 10) return setBackError("Tell the technician what still needs fixing (at least 10 characters).");
+    if (photos.length < 1) return setBackError("Add at least one photo showing the problem.");
+    setBackError(null);
     setBusy("back");
     try {
       await api.sendBackJob(job.id, reason.trim(), photos);
       router.replace(`/progress/${job.id}` as Href);
     } catch (e) {
-      setFormError(e instanceof ApiError ? e.message : "Couldn't send it back. Try again.");
+      setBackError(e instanceof ApiError ? e.message : "Couldn't send it back. Try again.");
     } finally {
       setBusy(null);
     }
@@ -133,7 +134,7 @@ export default function ConfirmRepair() {
             <RadioCard key={m.id} label={m.label} selected={method === m.id} onPress={() => setMethod(m.id)} />
           ))}
 
-          <ErrorText>{formError}</ErrorText>
+          <ErrorText>{payError}</ErrorText>
           <View style={{ marginTop: 8 }}>
             <Button title="Confirm repair and record payment" onPress={confirm} loading={busy === "confirm"} disabled={busy === "back"} />
           </View>
@@ -157,6 +158,7 @@ export default function ConfirmRepair() {
               />
               <PhotoPicker photos={photos} onChange={setPhotos} required />
               <Text style={{ color: colors.muted, fontSize: 12, marginVertical: 8 }}>You can only send a repair back once.</Text>
+              <ErrorText>{backError}</ErrorText>
               <Button title="Send back to technician" variant="outline" onPress={sendBack} loading={busy === "back"} disabled={busy === "confirm"} />
             </>
           )}

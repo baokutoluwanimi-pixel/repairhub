@@ -1,12 +1,11 @@
-import { Button, Card, colors, ErrorText, Header, money, Pill, PriceRow, Screen, TAB_SPACE, VerifiedPill } from "@/components/ui";
+import QuoteSummary, { partLabel } from "@/components/QuoteSummary";
+import { Button, Card, colors, ErrorText, Header, money, Pill, PriceRow, Screen, TAB_SPACE } from "@/components/ui";
 import { SERVICE_MODES } from "@/config";
 import { api, ApiError } from "@/lib/api";
 import { Quote, RepairRequest } from "@/types";
 import { Href, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, Text, View } from "react-native";
-
-const GRADE_LABEL = { original: "Original", compatible: "Compatible", used: "Used" } as const;
 
 export default function QuoteDetails() {
   const { quoteId } = useLocalSearchParams<{ quoteId: string }>();
@@ -73,39 +72,35 @@ export default function QuoteDetails() {
         <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: TAB_SPACE }}>
-          <Card style={{ marginBottom: 16 }}>
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.soft, alignItems: "center", justifyContent: "center", marginRight: 12 }}>
-                <Text style={{ color: colors.primaryDark, fontWeight: "700", fontSize: 16 }}>{quote.technician.name.charAt(0)}</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontWeight: "700", fontSize: 17, color: colors.text, marginBottom: 4 }}>{quote.technician.name}</Text>
-                <VerifiedPill verified={quote.technician.identityVerified} />
-              </View>
-            </View>
-            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 12 }}>
-              {quote.technician.identityVerified ? "ID and address checked. Repair skill is not assessed by RepairHub. " : ""}
-              {quote.technician.completedJobs > 0 ? `${quote.technician.completedJobs} jobs completed.` : "New on RepairHub."}
-            </Text>
+          <Card>
+            <QuoteSummary quote={quote} />
           </Card>
+          {quote.technician.identityVerified ? (
+            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>
+              ID and address checked. Repair skill is not assessed by RepairHub.
+            </Text>
+          ) : null}
 
-          <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 8 }}>Price breakdown</Text>
+          <Text style={{ fontWeight: "600", color: colors.text, marginTop: 20, marginBottom: 8 }}>Itemised quote</Text>
           <Card style={{ marginBottom: 16 }}>
-            <PriceRow label="Diagnosis fee" value={money(quote.diagnosisFee)} />
+            <PriceRow label="Diagnosis" value={money(quote.diagnosisFee)} />
             <PriceRow label="Labour" value={money(quote.labour)} />
             {quote.parts.map((p, i) => (
-              <PriceRow key={i} label={p.name} note={`${GRADE_LABEL[p.grade]} part`} value={money(p.cost)} />
+              <PriceRow key={i} label={partLabel(p)} value={money(p.cost)} />
             ))}
             <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 8 }} />
             <PriceRow label="Total" value={money(quote.total)} bold />
-          </Card>
-
-          <Text style={{ fontWeight: "600", color: colors.text, marginBottom: 8 }}>Repair terms</Text>
-          <Card style={{ marginBottom: 16 }}>
-            <PriceRow label="Duration" value={`${quote.durationDays} day${quote.durationDays > 1 ? "s" : ""}`} />
             <PriceRow label="Warranty" value={`${quote.warrantyDays} days`} />
+            <PriceRow label="Duration" value={`${quote.durationDays} day${quote.durationDays > 1 ? "s" : ""}`} />
             {mode ? <PriceRow label="Service mode" value={mode} /> : null}
             {request ? <PriceRow label="Area" value={request.area} /> : null}
+          </Card>
+
+          <Card style={{ marginBottom: 16 }}>
+            <Text style={{ fontWeight: "600", color: colors.text }}>Written warranty</Text>
+            <Text style={{ color: colors.muted, fontSize: 13, marginTop: 8 }}>
+              {quote.warrantyDays} days, starting when you confirm the repair is complete.
+            </Text>
           </Card>
 
           <View style={{ marginBottom: 16 }}>

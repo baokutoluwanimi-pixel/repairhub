@@ -1,23 +1,37 @@
-import { Button, Card, Chip, colors, ErrorText, Header, money, Pill, Screen, TAB_SPACE, VerifiedPill } from "@/components/ui";
+import QuoteSummary from "@/components/QuoteSummary";
+import { Button, Card, Chip, colors, ErrorText, Header, Screen, TAB_SPACE } from "@/components/ui";
+import { SERVICE_MODES } from "@/config";
 import { api, ApiError } from "@/lib/api";
 import { Quote, RepairRequest } from "@/types";
+import { Ionicons } from "@expo/vector-icons";
 import { Href, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
 
-function timeLeft(deadline: string) {
+function windowText(deadline: string) {
   const ms = new Date(deadline).getTime() - Date.now();
   if (ms <= 0) return "Quote window closed";
-  const h = Math.floor(ms / 3600_000);
-  const m = Math.floor((ms % 3600_000) / 60_000);
-  return `${h}h ${m}m left to choose`;
+  return `${Math.max(1, Math.floor(ms / 3600_000))}h left to choose`;
 }
 
-const GRADE = {
-  original: { label: "Original part", tone: "ok" },
-  compatible: { label: "Compatible part", tone: "info" },
-  used: { label: "Used part", tone: "muted" },
-} as const;
+// Compact button used inside each quote card (two side by side, as in Figma).
+function Mini({ title, onPress, kind }: { title: string; onPress: () => void; kind: "solid" | "outline" | "soft" }) {
+  const solid = kind === "solid";
+  const soft = kind === "soft";
+  return (
+    <Pressable
+      onPress={onPress}
+      style={{
+        flex: 1, height: 42, borderRadius: 10, alignItems: "center", justifyContent: "center", flexDirection: "row",
+        backgroundColor: solid ? colors.primary : soft ? colors.soft : colors.card,
+        borderWidth: 1, borderColor: colors.primary,
+      }}
+    >
+      {soft ? <Ionicons name="checkmark" size={15} color={colors.primaryDark} style={{ marginRight: 4 }} /> : null}
+      <Text style={{ fontSize: 13, fontWeight: "600", color: solid ? "#fff" : soft ? colors.primaryDark : colors.primary }}>{title}</Text>
+    </Pressable>
+  );
+}
 
 export default function QuoteComparison() {
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
@@ -56,6 +70,7 @@ export default function QuoteComparison() {
 
   // A quote can only be accepted while the 48-hour window is open. After that the request is closed.
   const closed = !!request && (request.status === "closed" || new Date(request.quoteDeadline).getTime() <= Date.now());
+  const mode = SERVICE_MODES.find((m) => m.id === request?.serviceMode)?.label;
 
   function confirmEnd(kind: "reject" | "cancel") {
     const reject = kind === "reject";
@@ -95,9 +110,30 @@ export default function QuoteComparison() {
         <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: TAB_SPACE }}>
-          <Text style={{ fontWeight: "800", fontSize: 20, color: colors.text }}>{request.brand} {request.model}</Text>
-          <Text style={{ color: closed ? colors.danger : colors.primaryDark, fontWeight: "600", marginTop: 4, marginBottom: 14 }}>
-            {request.status === "closed" && request.closedReason === "accepted" ? "A quote was accepted" : timeLeft(request.quoteDeadline)}
+          {/* Request header card */}
+          <Card style={{ marginBottom: 12 }}>
+            <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ fontWeight: "700", fontSize: 15, color: colors.text }}>{request.brand} {request.model}</Text>
+                <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>
+                  {request.area}{mode ? ` · ${mode}` : ""}
+                </Text>
+              </View>
+              <View
+                style={{
+                  paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, borderWidth: 1,
+                  borderColor: closed ? colors.danger : "#B9C6F2", backgroundColor: closed ? colors.dangerSoft : colors.soft,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: closed ? colors.danger : colors.primaryDark }}>
+                  {request.status === "closed" && request.closedReason === "accepted" ? "A quote was accepted" : windowText(request.quoteDeadline)}
+                </Text>
+              </View>
+            </View>
+          </Card>
+
+          <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>
+            Quotes are itemised so you can compare the work, not a referral.
           </Text>
 
           {closed && (
@@ -110,7 +146,7 @@ export default function QuoteComparison() {
             </Card>
           )}
 
-          <View style={{ flexDirection: "row", marginBottom: 6 }}>
+          <View style={{ flexDirection: "row", marginBottom: 2 }}>
             <Chip label="Lowest price" selected={sort === "price"} onPress={() => setSort("price")} />
             <Chip label="Longest warranty" selected={sort === "warranty"} onPress={() => setSort("warranty")} />
           </View>
@@ -126,39 +162,19 @@ export default function QuoteComparison() {
 
           {sorted.map((q) => {
             const on = selected === q.id;
-            const grade = GRADE[q.parts[0]?.grade ?? "used"];
             return (
               <Pressable key={q.id} onPress={() => !closed && setSelected(q.id)} style={{ marginTop: 12 }}>
-                <Card style={{ borderWidth: 1.5, borderColor: on ? colors.primary : "transparent", backgroundColor: on ? "#F4F7FF" : colors.card }}>
-                  <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.soft, alignItems: "center", justifyContent: "center", marginRight: 12 }}>
-                      <Text style={{ color: colors.primaryDark, fontWeight: "700" }}>{q.technician.name.charAt(0)}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontWeight: "700", fontSize: 16, color: colors.text, marginBottom: 4 }}>{q.technician.name}</Text>
-                      <VerifiedPill verified={q.technician.identityVerified} />
-                    </View>
-                    <Text style={{ fontWeight: "800", fontSize: 20, color: colors.primaryDark }}>{money(q.total)}</Text>
+                <Card style={{ borderWidth: 1.5, borderColor: on ? colors.primary : "transparent" }}>
+                  <QuoteSummary quote={q} />
+                  <View style={{ flexDirection: "row", marginTop: 12 }}>
+                    {!closed && (
+                      <>
+                        <Mini title={on ? "Selected" : "Choose quote"} kind={on ? "soft" : "solid"} onPress={() => setSelected(q.id)} />
+                        <View style={{ width: 10 }} />
+                      </>
+                    )}
+                    <Mini title="See full breakdown" kind="outline" onPress={() => open(q.id)} />
                   </View>
-
-                  <Text style={{ color: colors.muted, fontSize: 13, marginTop: 12 }}>
-                    {q.technician.completedJobs > 0 ? `${q.technician.completedJobs} jobs completed` : "New on RepairHub"}
-                    {" · "}{q.durationDays} day{q.durationDays > 1 ? "s" : ""} · {q.warrantyDays}-day warranty
-                  </Text>
-                  <View style={{ marginTop: 10, flexDirection: "row" }}>
-                    <Pill label={grade.label} tone={grade.tone} />
-                  </View>
-
-                  {!closed && (
-                    <Button
-                      title={on ? "Selected" : "Choose quote"}
-                      variant={on ? "primary" : "outline"}
-                      onPress={() => setSelected(q.id)}
-                    />
-                  )}
-                  <Pressable onPress={() => open(q.id)} hitSlop={8} style={{ alignItems: "center", paddingVertical: 6 }}>
-                    <Text style={{ color: colors.primaryDark, fontWeight: "600" }}>See full breakdown</Text>
-                  </Pressable>
                 </Card>
               </Pressable>
             );
