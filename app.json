@@ -21,7 +21,7 @@
       "package": "com.baoku_toluwanimi.repairhub"
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
